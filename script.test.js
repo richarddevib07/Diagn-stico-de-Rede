@@ -15,7 +15,7 @@ const simularRede = `
         return ["192.0.2.10"];
     };
     require("node:https").get = (url, responder) => {
-        assert.equal(url, "https://example.test");
+        assert.equal(url, process.argv[2]);
         setImmediate(() => responder({ statusCode: 200, resume() {} }));
         const requisicao = new EventEmitter();
         requisicao.setTimeout = () => {};
@@ -32,8 +32,8 @@ function executar(t) {
     const pasta = path.join(cwd, "reports");
     return {
         pasta,
-        rodar(entrada) {
-            const resultado = spawnSync(process.execPath, ["-e", simularRede, script], {
+        rodar(entrada, urlEsperada = "https://example.test") {
+            const resultado = spawnSync(process.execPath, ["-e", simularRede, script, urlEsperada], {
                 cwd, input: entrada, encoding: "utf8", timeout: 5000
             });
             assert.ifError(resultado.error);
@@ -88,6 +88,18 @@ test("normaliza domínios e URLs HTTP(S) e não sobrescreve relatórios", t => {
     assert.equal(arquivos.size, 3);
     assert.deepEqual(fs.readdirSync(pasta).sort(), [...arquivos, "relatorio.txt"].sort());
     assert.equal(fs.readFileSync(antigo, "utf8"), "relatório anterior");
+});
+
+test("inclui a porta HTTPS testada no terminal e no relatório", t => {
+    const { pasta, rodar } = executar(t);
+    const resultado = rodar("https://example.test:8443/caminho\n", "https://example.test:8443");
+
+    assert.equal(resultado.status, 0, resultado.stderr);
+    assert.match(resultado.stdout, /^Domínio: example\.test:8443$/m);
+    const [arquivo] = fs.readdirSync(pasta);
+    const relatorio = fs.readFileSync(path.join(pasta, arquivo), "utf8");
+    assert.match(relatorio, /^Domínio: example\.test:8443$/m);
+    assert.match(relatorio, /^IP: 192\.0\.2\.10$/m);
 });
 
 test("informa falha ao criar o relatório se reports for um arquivo", t => {

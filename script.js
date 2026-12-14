@@ -41,7 +41,7 @@ function normalizarEndereco(texto) {
     if (/^[\d.]+$/.test(dominio) && dominio !== host) return null;
     if (porta && (Number(porta) < 1 || Number(porta) > 65535)) return null;
 
-    return { dominio, url: "https://" + dominio + (porta ? ":" + porta : "") };
+    return { dominio, destino: dominio + (porta ? ":" + porta : "") };
 }
 
 function testarConexao(url) {
@@ -93,7 +93,7 @@ async function analisarRede() {
         return;
     }
 
-    const { dominio, url } = endereco;
+    const { dominio, destino } = endereco;
     const resultados = [];
 
     console.log("\n[1] Consultando DNS...");
@@ -112,7 +112,7 @@ async function analisarRede() {
 
     console.log("\n[2] Testando conexão HTTPS...");
 
-    const resultado = await testarConexao(url);
+    const resultado = await testarConexao("https://" + destino);
 
     if (resultado.conectado) {
         console.log("Status HTTP:", resultado.status);
@@ -133,6 +133,7 @@ async function analisarRede() {
     console.log("Arquitetura:", os.arch());
 
     console.log("\n========== RESULTADO ==========");
+    console.log("Domínio:", destino);
 
     resultados.forEach(item => console.log(item));
 
@@ -140,7 +141,7 @@ async function analisarRede() {
     const relatorio = `
 NETGUARD - RELATÓRIO DE REDE
 Data: ${agora.toLocaleString("pt-BR")}
-Domínio: ${dominio}
+Domínio: ${destino}
 
 ${resultados.join("\n")}
 `;
