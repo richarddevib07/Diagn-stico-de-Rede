@@ -4,6 +4,8 @@ const dns = require("dns").promises;
 const https = require("https");
 const os = require("os");
 const fs = require("fs");
+const { randomUUID } = require("crypto");
+const { domainToASCII } = require("url");
 
 const terminal = readline.createInterface({
     input: process.stdin,
@@ -12,8 +14,34 @@ const terminal = readline.createInterface({
 
 function perguntar(texto) {
     return new Promise(resolve => {
-        terminal.question(texto, resolve);
+        const aoFechar = () => resolve(null);
+
+        terminal.once("close", aoFechar);
+        terminal.question(texto, resposta => {
+            terminal.removeListener("close", aoFechar);
+            resolve(resposta);
+        });
     });
+}
+
+function normalizarEndereco(texto) {
+    const entrada = texto.trim();
+    if (/[\s\\]/.test(entrada)) return null;
+
+    const endereco = entrada.replace(/^https?:\/\//i, "").split(/[/?#]/, 1)[0];
+    const partes = /^([^:@%]+)(?::(\d{1,5}))?$/.exec(endereco);
+    if (!partes) return null;
+
+    const [, host, porta] = partes;
+    const dominio = domainToASCII(host);
+    const nome = dominio.replace(/\.$/, "");
+    const rotuloValido = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+    if (nome.length > 253 || !nome.split(".").every(rotulo => rotuloValido.test(rotulo))) return null;
+    if (/^[\d.]+$/.test(dominio) && dominio !== host) return null;
+    if (porta && (Number(porta) < 1 || Number(porta) > 65535)) return null;
+
+    return { dominio, destino: dominio + (porta ? ":" + porta : "") };
 }
 
 function testarConexao(url) {
@@ -48,10 +76,24 @@ async function analisarRede() {
     console.log("       DIAGNÓSTICO DE REDE");
     console.log("==============================\n");
 
-    const dominio = await perguntar(
+    const entrada = await perguntar(
         "Digite um domínio (ex: google.com): "
     );
 
+    if (entrada === null) {
+        console.log("\nNenhum domínio informado.");
+        return;
+    }
+    terminal.close();
+
+    const endereco = normalizarEndereco(entrada);
+    if (!endereco) {
+        console.error("\nDomínio inválido. Informe um domínio válido (ex: google.com).");
+        process.exitCode = 1;
+        return;
+    }
+
+    const { dominio, destino } = endereco;
     const resultados = [];
 
     console.log("\n[1] Consultando DNS...");
@@ -70,9 +112,7 @@ async function analisarRede() {
 
     console.log("\n[2] Testando conexão HTTPS...");
 
-    const resultado = await testarConexao(
-        "https://" + dominio
-    );
+    const resultado = await testarConexao("https://" + destino);
 
     if (resultado.conectado) {
         console.log("Status HTTP:", resultado.status);
@@ -93,31 +133,34 @@ async function analisarRede() {
     console.log("Arquitetura:", os.arch());
 
     console.log("\n========== RESULTADO ==========");
+    console.log("Domínio:", destino);
 
     resultados.forEach(item => console.log(item));
 
-    if (!fs.existsSync("reports")) {
-        fs.mkdirSync("reports");
-    }
-
+    const agora = new Date();
     const relatorio = `
 NETGUARD - RELATÓRIO DE REDE
-Data: ${new Date().toLocaleString("pt-BR")}
-Domínio: ${dominio}
+Data: ${agora.toLocaleString("pt-BR")}
+Domínio: ${destino}
 
 ${resultados.join("\n")}
 `;
 
-    fs.writeFileSync(
-        "reports/relatorio.txt",
-        relatorio
-    );
+    const data = agora.toISOString().replace(/[:.]/g, "-");
+    const arquivo = `reports/relatorio-${data}-${randomUUID()}.txt`;
 
-    console.log("\nRelatório salvo em reports/relatorio.txt");
+    try {
+        fs.mkdirSync("reports", { recursive: true });
+        fs.writeFileSync(arquivo, relatorio, { flag: "wx" });
+    } catch (erro) {
+        console.error("\nNão foi possível salvar o relatório em reports/:", erro.message);
+        process.exitCode = 1;
+        return;
+    }
+
+    console.log("\nRelatório salvo em " + arquivo);
 
     console.log("\n========== FINALIZADO ==========");
-
-    terminal.close();
 }
 
 analisarRede();
